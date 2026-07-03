@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, FileArchive, FolderOpen, Package } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Copy, FileArchive, FolderOpen, Package } from 'lucide-react'
 import { api } from '../lib/api.js'
 import { Button, Modal } from '../ui.jsx'
 
@@ -44,6 +44,64 @@ export default function PackageDialog({ vendorId, onClose, notify, refresh }) {
     }
   }
 
+  async function revealResult(path) {
+    if (!window.api) {
+      notify('浏览器预览模式不能打开本机文件夹。桌面版里这个按钮会直接打开；现在可以按上面的路径手动查找。', 'info')
+      return
+    }
+    try {
+      await api.reveal(path)
+    } catch (error) {
+      notify(`打开文件夹失败。${error.message}`, 'error')
+    }
+  }
+
+  async function openResult(path) {
+    if (!window.api) {
+      notify('浏览器预览模式不能打开本机压缩包。桌面版里这个按钮会直接打开；现在可以按上面的路径手动查找。', 'info')
+      return
+    }
+    try {
+      const message = await api.openPath(path)
+      if (message) throw new Error(message)
+    } catch (error) {
+      notify(`打开压缩包失败。${error.message}`, 'error')
+    }
+  }
+
+  async function copyResultPath(path) {
+    try {
+      if (window.api?.copyText) {
+        await api.copyText(path)
+        notify('已复制路径', 'success')
+        return
+      }
+
+      async function copyWithFallback() {
+        const input = document.createElement('textarea')
+        input.value = path
+        input.setAttribute('readonly', '')
+        input.style.position = 'fixed'
+        input.style.left = '-9999px'
+        document.body.appendChild(input)
+        input.select()
+        const copied = document.execCommand('copy')
+        document.body.removeChild(input)
+        if (!copied) throw new Error('浏览器拒绝写入剪贴板')
+      }
+
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard API unavailable')
+        await navigator.clipboard.writeText(path)
+      } catch {
+        await copyWithFallback()
+      }
+      notify('已复制路径', 'success')
+    } catch (error) {
+      notify(`复制路径失败。${error.message}`, 'error')
+    }
+  }
+
   const withFile = preview?.items.filter((item) => item.hasFile).length || 0
   const totalFiles = preview?.items.filter((item) => item.hasFile).reduce((sum, item) => sum + item.fileCount, 0) || 0
   const changed = preview?.items.filter((item) => item.status !== 'sent').length || 0
@@ -52,7 +110,7 @@ export default function PackageDialog({ vendorId, onClose, notify, refresh }) {
     <Modal
       open={!!vendorId}
       onClose={onClose}
-      wide
+      wide={!result}
       title={preview ? `打包发送 / ${preview.vendor.name}` : '打包发送'}
       footer={
         result ? (
@@ -142,11 +200,19 @@ export default function PackageDialog({ vendorId, onClose, notify, refresh }) {
               ))}
             </div>
           )}
-          <div className="break-all rounded-md border border-[var(--geist-gray-200)] bg-[var(--geist-background-2)] px-3 py-2 font-mono text-xs muted-text">{result.zipPath}</div>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-md border border-[var(--geist-gray-200)] bg-[var(--geist-background-2)] px-3 py-2 text-left font-mono text-xs muted-text transition hover:border-[var(--geist-gray-500)] hover:bg-white"
+            title="点击复制路径"
+            onClick={() => copyResultPath(result.zipPath)}
+          >
+            <span className="min-w-0 flex-1 break-all">{result.zipPath}</span>
+            <Copy size={14} className="shrink-0 text-[var(--geist-gray-700)]" />
+          </button>
           <div className="mt-1 text-xs faint-text">接下来打开文件夹，把这个 zip 发给厂商即可。</div>
           <div className="flex gap-2">
-            <Button onClick={() => api.reveal(result.zipPath)}><FolderOpen size={15} /> 打开所在文件夹</Button>
-            <Button onClick={() => api.openPath(result.zipPath)}><FileArchive size={15} /> 打开压缩包</Button>
+            <Button onClick={() => revealResult(result.zipPath)}><FolderOpen size={15} /> 打开所在文件夹</Button>
+            <Button onClick={() => openResult(result.zipPath)}><FileArchive size={15} /> 打开压缩包</Button>
           </div>
         </div>
       )}

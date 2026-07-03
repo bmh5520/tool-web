@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react'
-import { Boxes, FileText, FolderOpen, History, Layers, Pencil, Plus, RefreshCw, Tag, Trash2, Upload, X } from 'lucide-react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Boxes, Copy, FileText, FolderOpen, History, Layers, Pencil, Plus, RefreshCw, Tag, Trash2, Upload, X } from 'lucide-react'
 import {
   api,
   addComponentFileFromFile,
@@ -497,6 +497,91 @@ function AssemblyCard({ assembly, compById, components, dataDir, readOnly, notif
   )
 }
 
+// Pull an assembly from another project into this one. The copy is an independent
+// 组合件 (own drawing files, own send status); its small-parts stay shared from the 库.
+function CopyAssemblyModal({ onClose, onDone, notify }) {
+  const [groups, setGroups] = useState(null)
+  const [selected, setSelected] = useState([])
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    api.listCopyableAssemblies()
+      .then((g) => { if (alive) setGroups(g) })
+      .catch((error) => { if (alive) { notify(error.message, 'error'); setGroups([]) } })
+    return () => { alive = false }
+  }, [])
+
+  function toggle(id) {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  async function confirm() {
+    if (!selected.length) return
+    setBusy(true)
+    try {
+      for (const id of selected) await api.copyAssembly(id)
+    } catch (error) {
+      notify(error.message, 'error')
+      setBusy(false)
+      return
+    }
+    onDone(selected.length)
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="从其他项目复制组合件"
+      wide
+      footer={
+        <>
+          <Button onClick={onClose}>取消</Button>
+          <Button variant="primary" onClick={confirm} disabled={!selected.length || busy}>
+            {busy ? '复制中...' : `复制${selected.length ? ` (${selected.length})` : ''}到本项目`}
+          </Button>
+        </>
+      }
+    >
+      {groups == null ? (
+        <p className="text-sm faint-text">加载中…</p>
+      ) : groups.length === 0 ? (
+        <p className="text-sm faint-text">其他项目还没有组合件可以复制。</p>
+      ) : (
+        <div className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto">
+          <p className="text-xs faint-text">勾选要复制进当前项目的组合件。复制后是本项目独立的一份，改动不影响原项目；里面的小零件仍是共享的。</p>
+          {groups.map((group) => (
+            <div key={group.projectId}>
+              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide faint-text">
+                {group.projectName}{group.status === 'archived' ? '（历史）' : ''}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {group.assemblies.map((assembly) => (
+                  <label key={assembly.id} className="flex cursor-pointer items-start gap-2 rounded-md border border-[var(--geist-gray-200)] px-3 py-2 hover:bg-[var(--geist-background-2)]">
+                    <input type="checkbox" className="mt-1" checked={selected.includes(assembly.id)} onChange={() => toggle(assembly.id)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="text-sm font-medium text-[var(--geist-primary)]">{assembly.code}</span>
+                      <span className="ml-2 text-xs faint-text">
+                        {assembly.memberCount} 个小零件{assembly.drawingCount > 0 ? ` · ${assembly.drawingCount} 张装配图` : ''}{assembly.buildQty > 1 ? ` · ×${assembly.buildQty} 套` : ''}
+                      </span>
+                      {assembly.members && assembly.members.length > 0 && (
+                        <span className="mt-0.5 block truncate text-[11px] faint-text" title={assembly.members.map((m) => `${m.code}×${m.qty}`).join('、')}>
+                          含：{assembly.members.map((m) => `${m.code}×${m.qty}`).join('、')}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  )
+}
+
 // ---------- page ----------
 
 export default function Parts({ data, refresh, notify, projectReadOnly = false }) {
@@ -504,6 +589,7 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
   const [editingComponent, setEditingComponent] = useState(null)
   const [editingAssembly, setEditingAssembly] = useState(null)
   const [showImport, setShowImport] = useState(false)
+  const [showCopy, setShowCopy] = useState(false)
   const [promptUI, prompt] = usePrompt()
 
   const components = data.components || []
@@ -557,7 +643,10 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
           {tab === 'assemblies' && projectReadOnly && <span className="status-pill status-gray">历史只读</span>}
         </div>
         {tab === 'assemblies' ? (
-          <Button variant="primary" onClick={() => setEditingAssembly({})} disabled={projectReadOnly}><Plus size={15} /> 新增组合件</Button>
+          <div className="flex gap-2">
+            <Button onClick={() => setShowCopy(true)} disabled={projectReadOnly}><Copy size={15} /> 从其他项目复制</Button>
+            <Button variant="primary" onClick={() => setEditingAssembly({})} disabled={projectReadOnly}><Plus size={15} /> 新增组合件</Button>
+          </div>
         ) : (
           <div className="flex gap-2">
             <Button onClick={() => setShowImport(true)}><Upload size={15} /> 从 Excel 导入</Button>
@@ -617,6 +706,13 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
         <AssemblyModal onClose={() => setEditingAssembly(null)} onSave={saveAssembly} initial={editingAssembly.id ? editingAssembly : null} />
       )}
       <ImportDialog open={showImport} onClose={() => setShowImport(false)} onImported={refresh} notify={notify} />
+      {showCopy && (
+        <CopyAssemblyModal
+          onClose={() => setShowCopy(false)}
+          onDone={(n) => { setShowCopy(false); refresh(); notify(`已复制 ${n} 个组合件到本项目`, 'success') }}
+          notify={notify}
+        />
+      )}
       {promptUI}
     </div>
   )

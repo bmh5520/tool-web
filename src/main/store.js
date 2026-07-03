@@ -621,10 +621,87 @@ export function deleteAssembly(id) {
   if (!assembly) throw new Error('组合件不存在')
   project.assemblies = project.assemblies.filter((item) => item.id !== id)
   project.assignments = project.assignments.filter((item) => item.assemblyId !== id)
+  for (const entry of project.sendLog || []) {
+    entry.items = (entry.items || []).filter((item) => item.assemblyId !== id)
+  }
   // Only the assembly's own drawing files are removed; member components are shared.
   removeFileDirs([...(assembly.assemblyFiles || []), ...(assembly.archivedAssemblyFiles || [])])
   persist()
   return true
+}
+
+// List every OTHER project's assemblies (summary only) so the current project can copy
+// one in. The current project is excluded — there you'd just edit in place. Member codes
+// are resolved for a preview so the picker can show what's inside without a second call.
+export function listCopyableAssemblies() {
+  const d = getData()
+  const currentId = d.activeProjectId
+  const compMap = compMapOf(d)
+  return d.projects
+    .filter((project) => project.id !== currentId)
+    .map((project) => ({
+      projectId: project.id,
+      projectName: project.name,
+      status: project.status || 'active',
+      assemblies: (project.assemblies || []).map((assembly) => ({
+        id: assembly.id,
+        code: assembly.code,
+        memberCount: (assembly.members || []).length,
+        drawingCount: (assembly.assemblyFiles || []).length,
+        buildQty: assembly.buildQty || 1,
+        members: (assembly.members || []).map((member) => {
+          const component = compMap.get(member.componentId)
+          return { code: component ? component.code : '(已删除)', qty: member.qty || 1 }
+        })
+      }))
+    }))
+    .filter((project) => project.assemblies.length > 0)
+}
+
+// Copy an assembly from ANY project into the current project as a NEW, independently
+// editable assembly. Member small-parts are shared (same componentIds — the 小零件库 is
+// global); the assembly's own 装配图 files are physically duplicated so editing/replacing
+// the copy never touches the source. History (archivedAssemblyFiles) is not carried over —
+// the copy starts fresh at rev 0 with its own send status.
+export function copyAssembly(sourceAssemblyId) {
+  const d = getData()
+  const target = currentProject()
+  ensureWritableProject(target)
+  let source = null
+  for (const project of d.projects) {
+    const found = (project.assemblies || []).find((item) => item.id === sourceAssemblyId)
+    if (found) {
+      source = found
+      break
+    }
+  }
+  if (!source) throw new Error('要复制的组合件不存在')
+  const newId = uid('a')
+  const assemblyFiles = []
+  for (const file of source.assemblyFiles || []) {
+    try {
+      const bytes = fs.readFileSync(path.join(getDataDir(), file.storedPath))
+      const fileId = uid('f')
+      const { filename, storedPath } = writeFileBytes(assemblyDir(newId), fileId, file.filename, bytes)
+      assemblyFiles.push({ id: fileId, label: file.label || '', filename, storedPath, addedAt: new Date().toISOString(), note: file.note || '' })
+    } catch {
+      /* a missing source drawing is skipped, not fatal — the copy still gets the rest */
+    }
+  }
+  const copy = {
+    id: newId,
+    code: source.code,
+    assemblyFiles,
+    archivedAssemblyFiles: [],
+    members: (source.members || []).map((member) => ({ componentId: member.componentId, qty: member.qty || 1 })),
+    notes: source.notes || '',
+    buildQty: Math.max(1, Number(source.buildQty) || 1),
+    rev: 0,
+    createdAt: new Date().toISOString()
+  }
+  target.assemblies.push(copy)
+  persist()
+  return copy
 }
 
 export function addAssemblyMembers(assemblyId, componentIds) {
@@ -1163,7 +1240,13 @@ function computeInventory(d) {
   const components = (d.components || []).map((c) => {
     const poolOnHand = poolOnHandOf(d, c.id)
     const allocations = projects
-      .map((p) => ({ projectId: p.id, projectName: p.name, allocated: allocatedOf(d, c.id, p.id) }))
+      .map((p) => ({
+        projectId: p.id,
+        projectName: p.name,
+        projectStatus: p.status || 'active',
+        archivedAt: p.archivedAt || null,
+        allocated: allocatedOf(d, c.id, p.id)
+      }))
       .filter((a) => a.allocated !== 0)
     const totalPhysical = poolOnHand + allocations.reduce((s, a) => s + a.allocated, 0)
     return { id: c.id, code: c.code, description: c.description || '', location: c.location || '', poolOnHand, totalPhysical, allocations }

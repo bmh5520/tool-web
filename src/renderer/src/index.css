@@ -296,4 +296,13 @@ textarea:focus-visible {
   .data-table th {
     border-color: var(--geist-gray-200);
   }
+
+  .compact-row-actions {
+    opacity: 0;
+  }
+
+  .compact-inventory-row:hover .compact-row-actions,
+  .compact-inventory-row:focus-within .compact-row-actions {
+    opacity: 1;
+  }
 }

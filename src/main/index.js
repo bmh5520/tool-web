@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, dialog, shell } from 'electron'
 import path from 'node:path'
 import electronUpdater from 'electron-updater'
 import * as store from './store.js'
@@ -176,6 +176,8 @@ function registerIpc() {
   ipcMain.handle('assembly:replaceFile', wrap(({ assemblyId, fileId, filename, bytes, note }) => store.replaceAssemblyFile(assemblyId, fileId, { filename, bytes, note })))
   ipcMain.handle('assembly:updateFile', wrap(({ assemblyId, fileId, label, note }) => store.updateAssemblyFile(assemblyId, fileId, { label, note })))
   ipcMain.handle('assembly:deleteFile', wrap(({ assemblyId, fileId }) => store.deleteAssemblyFile(assemblyId, fileId)))
+  ipcMain.handle('assembly:listForCopy', wrap(() => store.listCopyableAssemblies()))
+  ipcMain.handle('assembly:copy', wrap((sourceAssemblyId) => store.copyAssembly(sourceAssemblyId)))
 
   ipcMain.handle('vendor:add', wrap((payload) => store.addVendor(payload)))
   ipcMain.handle('vendor:update', wrap(({ id, fields }) => store.updateVendor(id, fields)))
@@ -237,6 +239,7 @@ function registerIpc() {
 
   ipcMain.handle('shell:reveal', wrap((p) => shell.showItemInFolder(p)))
   ipcMain.handle('shell:openPath', wrap((p) => shell.openPath(p)))
+  ipcMain.handle('clipboard:writeText', wrap((text) => clipboard.writeText(String(text || ''))))
 }
 
 // ---------- auto-update ----------

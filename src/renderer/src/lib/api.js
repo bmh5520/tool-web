@@ -147,7 +147,8 @@ function createPreviewApi() {
     movements: [
       { id: 'm-1', at: new Date().toISOString(), type: 'in', componentId: 'c-bolt', projectId: null, qty: 50, vendorId: 'v-keda', note: '首批到货' },
       { id: 'm-2', at: new Date().toISOString(), type: 'out', componentId: 'c-bolt', projectId: 'proj-active', qty: 12, note: '' },
-      { id: 'm-3', at: new Date().toISOString(), type: 'in', componentId: 'c-plate', projectId: null, qty: 5, vendorId: null, note: '' }
+      { id: 'm-3', at: new Date().toISOString(), type: 'in', componentId: 'c-plate', projectId: null, qty: 5, vendorId: null, note: '' },
+      { id: 'm-4', at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 8).toISOString(), type: 'in', componentId: 'c-base', projectId: 'proj-archived', qty: 2, vendorId: 'v-keda', note: '历史项目已消耗' }
     ],
     projects: [activeProject, archivedProject],
     vendors: [
@@ -264,7 +265,13 @@ function createPreviewApi() {
     const comps = data.components.map((c) => {
       const poolOnHand = poolOnHandMock(c.id)
       const allocations = projects
-        .map((p) => ({ projectId: p.id, projectName: p.name, allocated: allocatedMock(c.id, p.id) }))
+        .map((p) => ({
+          projectId: p.id,
+          projectName: p.name,
+          projectStatus: p.status || 'active',
+          archivedAt: p.archivedAt || null,
+          allocated: allocatedMock(c.id, p.id)
+        }))
         .filter((a) => a.allocated !== 0)
       const totalPhysical = poolOnHand + allocations.reduce((s, a) => s + a.allocated, 0)
       return { id: c.id, code: c.code, description: c.description || '', location: c.location || '', poolOnHand, totalPhysical, allocations }
@@ -491,6 +498,50 @@ function createPreviewApi() {
       project.assignments = project.assignments.filter((a) => a.assemblyId !== id)
       return true
     },
+    async listCopyableAssemblies() {
+      const currentId = data.activeProjectId
+      const cmap = compMap()
+      return data.projects
+        .filter((p) => p.id !== currentId)
+        .map((p) => ({
+          projectId: p.id,
+          projectName: p.name,
+          status: p.status || 'active',
+          assemblies: (p.assemblies || []).map((a) => ({
+            id: a.id,
+            code: a.code,
+            memberCount: (a.members || []).length,
+            drawingCount: (a.assemblyFiles || []).length,
+            buildQty: a.buildQty || 1,
+            members: (a.members || []).map((m) => {
+              const c = cmap.get(m.componentId)
+              return { code: c ? c.code : '(已删除)', qty: m.qty || 1 }
+            })
+          }))
+        }))
+        .filter((p) => p.assemblies.length > 0)
+    },
+    async copyAssembly(sourceAssemblyId) {
+      let source = null
+      for (const p of data.projects) {
+        const found = (p.assemblies || []).find((a) => a.id === sourceAssemblyId)
+        if (found) { source = found; break }
+      }
+      if (!source) throw new Error('要复制的组合件不存在')
+      const copy = {
+        id: uid('a'),
+        code: source.code,
+        assemblyFiles: (source.assemblyFiles || []).map((f) => ({ ...f, id: uid('f') })),
+        archivedAssemblyFiles: [],
+        members: (source.members || []).map((m) => ({ componentId: m.componentId, qty: m.qty || 1 })),
+        notes: source.notes || '',
+        buildQty: Math.max(1, Number(source.buildQty) || 1),
+        rev: 0,
+        createdAt: new Date().toISOString()
+      }
+      currentProject().assemblies.push(copy)
+      return clone(copy)
+    },
     async addAssemblyMembers(assemblyId, componentIds) {
       const assembly = getAssembly(assemblyId)
       const ids = Array.isArray(componentIds) ? componentIds : [componentIds]
@@ -704,6 +755,10 @@ function createPreviewApi() {
     },
     async openPath() {
       return true
+    },
+    async copyText(text) {
+      if (!navigator.clipboard?.writeText) throw new Error('浏览器不支持自动复制')
+      return navigator.clipboard.writeText(text)
     }
   }
 }

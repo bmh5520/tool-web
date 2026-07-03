@@ -108,7 +108,7 @@ function StockModal({ stock, data, onClose, onDone, notify }) {
 
 // Drag a small part from the 零件栏 onto 总仓库 or a 项目 box, set quantities,
 // attach optional photo 凭证, then commit everything with one 入库 button.
-function ReceiveBoard({ data, refresh, notify }) {
+function ReceiveBoard({ data, inventory = { components: [] }, refresh, notify }) {
   const [search, setSearch] = useState('')
   const [staged, setStaged] = useState([]) // { componentId, code, target, qty }
   const [vendorId, setVendorId] = useState('')
@@ -116,7 +116,17 @@ function ReceiveBoard({ data, refresh, notify }) {
   const [dragTarget, setDragTarget] = useState(null)
   const [busy, setBusy] = useState(false)
 
-  const zones = [{ key: 'pool', name: '总仓库（公共库存）' }, ...data.projects.filter((p) => p.status !== 'archived').map((p) => ({ key: p.id, name: p.name }))]
+  const projectZones = data.projects.filter((p) => p.status !== 'archived').map((p) => ({ key: p.id, name: p.name }))
+  const archivedProjects = data.projects
+    .filter((p) => p.status === 'archived')
+    .map((p) => {
+      const consumed = (inventory.components || []).reduce((sum, component) => {
+        const hit = (component.allocations || []).find((a) => a.projectId === p.id)
+        return sum + (hit ? Math.max(0, Number(hit.allocated) || 0) : 0)
+      }, 0)
+      return { ...p, consumed }
+    })
+  const zones = [{ key: 'pool', name: '总仓库（公共库存）' }, ...projectZones]
   const list = data.components.filter((c) => c.code.toLowerCase().includes(search.trim().toLowerCase()))
 
   function drop(target, componentId) {
@@ -189,38 +199,68 @@ function ReceiveBoard({ data, refresh, notify }) {
 
         {/* 拖放区 */}
         <div className="min-h-0 space-y-3 overflow-auto pr-0.5">
-          {zones.map((z) => {
+          {zones.map((z, zoneIndex) => {
             const rows = staged.map((r, i) => ({ r, i })).filter(({ r }) => r.target === z.key)
             return (
-              <div
-                key={z.key}
-                onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragTarget(z.key) }}
-                onDragLeave={() => setDragTarget((t) => (t === z.key ? null : t))}
-                onDrop={(e) => { e.preventDefault(); drop(z.key, e.dataTransfer.getData('text/plain')) }}
-                className={`rounded-lg border-2 border-dashed p-3 transition ${dragTarget === z.key ? 'border-[var(--geist-primary)] bg-[var(--geist-background-2)]' : 'border-[var(--geist-gray-300)]'}`}
-              >
-                <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
-                  {z.key === 'pool' ? <WarehouseIcon size={14} /> : <Inbox size={14} />}
-                  {z.name}
-                  {z.key !== 'pool' && <span className="text-xs faint-text">（直达该项目）</span>}
-                </div>
-                {rows.length === 0 ? (
-                  <div className="py-2 text-center text-xs faint-text">把零件拖到这里</div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {rows.map(({ r, i }) => (
-                      <div key={i} className="flex items-center gap-2 rounded-md bg-[var(--geist-background-2)] px-2 py-1.5">
-                        <span className="flex-1 truncate text-sm">{r.code}</span>
-                        <TextInput type="number" min={1} value={r.qty} onChange={(e) => setRowQty(i, e.target.value)} className="w-20" />
-                        <span className="text-xs faint-text">个</span>
-                        <button className="icon-button" title="移除" onClick={() => removeRow(i)}><X size={15} /></button>
-                      </div>
-                    ))}
+              <React.Fragment key={z.key}>
+                {zoneIndex === 1 && (
+                  <div className="flex items-center justify-between px-1 pt-1 text-xs font-medium text-[var(--geist-gray-900)]">
+                    <span>进行中的项目</span>
+                    <span className="faint-text">{projectZones.length} 个</span>
                   </div>
                 )}
-              </div>
+                <div
+                  onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragTarget(z.key) }}
+                  onDragLeave={() => setDragTarget((t) => (t === z.key ? null : t))}
+                  onDrop={(e) => { e.preventDefault(); drop(z.key, e.dataTransfer.getData('text/plain')) }}
+                  className={`rounded-lg border-2 border-dashed p-3 transition ${dragTarget === z.key ? 'border-[var(--geist-primary)] bg-[var(--geist-background-2)]' : 'border-[var(--geist-gray-300)]'}`}
+                >
+                  <div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+                    {z.key === 'pool' ? <WarehouseIcon size={14} /> : <Inbox size={14} />}
+                    {z.name}
+                    {z.key !== 'pool' && <span className="status-pill status-blue">进行中</span>}
+                    {z.key !== 'pool' && <span className="text-xs faint-text">直达该项目</span>}
+                  </div>
+                  {rows.length === 0 ? (
+                    <div className="py-2 text-center text-xs faint-text">把零件拖到这里</div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {rows.map(({ r, i }) => (
+                        <div key={i} className="flex items-center gap-2 rounded-md bg-[var(--geist-background-2)] px-2 py-1.5">
+                          <span className="flex-1 truncate text-sm">{r.code}</span>
+                          <TextInput type="number" min={1} value={r.qty} onChange={(e) => setRowQty(i, e.target.value)} className="w-20" />
+                          <span className="text-xs faint-text">个</span>
+                          <button className="icon-button" title="移除" onClick={() => removeRow(i)}><X size={15} /></button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </React.Fragment>
             )
           })}
+          {archivedProjects.length > 0 && (
+            <div className="space-y-2 border-t border-[var(--geist-gray-200)] pt-3">
+              <div className="flex items-center justify-between px-1 text-xs font-medium text-[var(--geist-gray-900)]">
+                <span>历史项目（已归档）</span>
+                <span className="faint-text">{archivedProjects.length} 个</span>
+              </div>
+              {archivedProjects.map((project) => (
+                <div key={project.id} className="rounded-lg border border-[var(--geist-gray-200)] bg-[var(--geist-background-2)] p-3">
+                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                    <ClipboardList size={14} />
+                    {project.name}
+                    <span className="status-pill status-gray">历史</span>
+                    <span className="text-xs faint-text">只读，不再入库</span>
+                  </div>
+                  <div className="mt-1 text-xs muted-text">
+                    {project.consumed > 0 ? `已消耗 ${project.consumed} 个零件` : '暂无库存消耗记录'}
+                    {project.archivedAt ? ` · ${new Date(project.archivedAt).toLocaleDateString('zh-CN')} 归档` : ''}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -252,13 +292,126 @@ function ReceiveBoard({ data, refresh, notify }) {
   )
 }
 
-function RowActions({ component, onPick }) {
+function RowActions({ component, onPick, className = '' }) {
   return (
-    <div className="flex gap-1">
+    <div className={`flex gap-1 ${className}`}>
       <Button variant="ghost" className="h-7 px-2" title="分发到项目" onClick={() => onPick('out', component)}><ArrowRightLeft size={14} /></Button>
       <Button variant="ghost" className="h-7 px-2" title="回库" onClick={() => onPick('return', component)}><Undo2 size={14} /></Button>
       <Button variant="ghost" className="h-7 px-2" title="盘点" onClick={() => onPick('adjust', component)}><ClipboardList size={14} /></Button>
     </div>
+  )
+}
+
+function CompactInventoryOverview({ inv, onPick, editLocation }) {
+  const poolItems = (inv.components || []).filter((c) => c.poolOnHand !== 0)
+  const projectMap = new Map()
+  for (const component of inv.components || []) {
+    for (const allocation of component.allocations || []) {
+      if (!projectMap.has(allocation.projectId)) {
+        projectMap.set(allocation.projectId, {
+          id: allocation.projectId,
+          name: allocation.projectName,
+          status: allocation.projectStatus || 'active',
+          archivedAt: allocation.archivedAt || null,
+          items: []
+        })
+      }
+      projectMap.get(allocation.projectId).items.push({
+        component,
+        qty: allocation.allocated
+      })
+    }
+  }
+  const activeProjects = [...projectMap.values()].filter((p) => p.status !== 'archived')
+  const archivedProjects = [...projectMap.values()].filter((p) => p.status === 'archived')
+
+  if ((inv.components || []).length === 0) {
+    return (
+      <div className="panel flex min-h-0 flex-col p-3">
+        <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--geist-primary)]">
+          <Package size={15} /> 库存总览
+        </div>
+        <div className="mt-12 text-center text-xs faint-text">还没有小零件库存</div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="panel flex min-h-0 flex-col overflow-hidden">
+      <div className="flex items-center justify-between border-b border-[var(--geist-gray-200)] px-3 py-2">
+        <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--geist-primary)]">
+          <Package size={15} /> 按项目看库存
+        </div>
+        <span className="text-xs faint-text">{inv.components.length} 项</span>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
+        <InventoryGroup title="公共库存" count={poolItems.length}>
+          {poolItems.length === 0 ? (
+            <div className="rounded-md border border-dashed border-[var(--geist-gray-200)] px-3 py-4 text-center text-xs faint-text">公共库存暂无在库零件</div>
+          ) : poolItems.map((component) => (
+            <div key={component.id} className="compact-inventory-row rounded-md border border-[var(--geist-gray-200)] px-2.5 py-2 transition hover:bg-[var(--geist-background-2)]">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-[var(--geist-primary)]" title={component.code}>{component.code}</div>
+                  <button className="mt-0.5 inline-flex max-w-full items-center gap-1 text-[11px] muted-text hover:text-[var(--geist-primary)]" onClick={() => editLocation(component)} title="点击设置位置">
+                    <MapPin size={11} className="shrink-0" />
+                    <span className="truncate">{component.location || '未设置'}</span>
+                  </button>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div className="text-base font-semibold text-[var(--geist-primary)]">{component.poolOnHand}</div>
+                  <div className="text-[11px] faint-text">在库</div>
+                </div>
+              </div>
+              <RowActions component={component} onPick={onPick} className="compact-row-actions mt-1 justify-end transition" />
+            </div>
+          ))}
+        </InventoryGroup>
+
+        <InventoryProjectGroups title="进行中项目" empty="进行中项目暂无占用零件" projects={activeProjects} />
+        <InventoryProjectGroups title="历史项目" empty="历史项目暂无消耗记录" projects={archivedProjects} archived />
+      </div>
+    </div>
+  )
+}
+
+function InventoryGroup({ title, count, children }) {
+  return (
+    <section>
+      <div className="mb-1.5 flex items-center justify-between text-xs font-medium text-[var(--geist-gray-900)]">
+        <span>{title}</span>
+        <span className="faint-text">{count} 项</span>
+      </div>
+      <div className="space-y-1.5">{children}</div>
+    </section>
+  )
+}
+
+function InventoryProjectGroups({ title, empty, projects, archived = false }) {
+  const itemCount = projects.reduce((sum, project) => sum + project.items.length, 0)
+  return (
+    <InventoryGroup title={title} count={itemCount}>
+      {projects.length === 0 ? (
+        <div className="rounded-md border border-dashed border-[var(--geist-gray-200)] px-3 py-4 text-center text-xs faint-text">{empty}</div>
+      ) : projects.map((project) => (
+        <div key={project.id} className="rounded-md border border-[var(--geist-gray-200)] bg-[var(--geist-background)]">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--geist-gray-100)] px-2.5 py-2">
+            <div className="min-w-0 truncate text-sm font-medium text-[var(--geist-primary)]" title={project.name}>{project.name}</div>
+            <span className={`status-pill ${archived ? 'status-gray' : 'status-blue'}`}>{archived ? '历史' : '进行中'}</span>
+          </div>
+          <div className="divide-y divide-[var(--geist-gray-100)]">
+            {project.items.map(({ component, qty }) => (
+              <div key={component.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                <div className="min-w-0 truncate text-xs" title={component.code}>{component.code}</div>
+                <div className="shrink-0 text-xs font-medium text-[var(--geist-primary)]">
+                  {archived ? '消耗' : '占用'} {qty}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </InventoryGroup>
   )
 }
 
@@ -363,7 +516,7 @@ export default function Warehouse({ data, refresh, notify }) {
       <div className="surface-toolbar">
         <div className="inline-flex items-center rounded-md border border-[var(--geist-gray-300)] p-0.5">
           <button className={seg('receive')} onClick={() => setView('receive')}><Inbox size={13} className="mr-1 inline" />入库</button>
-          <button className={seg('stock')} onClick={() => setView('stock')}><Package size={13} className="mr-1 inline" />库存总览 ({inv.components.length})</button>
+          <button className={seg('stock')} onClick={() => setView('stock')}><Package size={13} className="mr-1 inline" />库存明细 ({inv.components.length})</button>
           <button className={seg('gaps')} onClick={() => setView('gaps')}><ClipboardList size={13} className="mr-1 inline" />项目缺口</button>
           <button className={seg('log')} onClick={() => setView('log')}><WarehouseIcon size={13} className="mr-1 inline" />流水</button>
           <button className={seg('report')} onClick={() => setView('report')}><FileSpreadsheet size={13} className="mr-1 inline" />用料报表</button>
@@ -375,7 +528,12 @@ export default function Warehouse({ data, refresh, notify }) {
         {view === 'receive' && (
           data.components.length === 0
             ? <div className="mt-20 text-center text-sm faint-text">还没有小零件。先去「零件 → 小零件库」建立小零件，再回来入库。</div>
-            : <div className="h-[calc(100vh-190px)]"><ReceiveBoard data={data} refresh={refresh} notify={notify} /></div>
+            : (
+              <div className="grid h-[calc(100vh-190px)] min-h-[560px] grid-cols-1 gap-3 xl:grid-cols-[minmax(0,1fr)_380px]">
+                <ReceiveBoard data={data} inventory={inv} refresh={refresh} notify={notify} />
+                <CompactInventoryOverview inv={inv} onPick={openStock} editLocation={editLocation} />
+              </div>
+            )
         )}
 
         {/* ---- 库存总览 ---- */}
@@ -407,7 +565,11 @@ export default function Warehouse({ data, refresh, notify }) {
                       <td className="px-3 py-2">
                         {c.allocations.length === 0 ? <span className="faint-text text-xs">—</span> : (
                           <div className="flex flex-wrap gap-1">
-                            {c.allocations.map((a) => <span key={a.projectId} className="status-pill status-gray">{a.projectName} ×{a.allocated}</span>)}
+                            {c.allocations.map((a) => (
+                              <span key={a.projectId} className={`status-pill ${a.projectStatus === 'archived' ? 'status-gray' : 'status-blue'}`}>
+                                {a.projectName}{a.projectStatus === 'archived' ? '（历史消耗）' : ''} ×{a.allocated}
+                              </span>
+                            ))}
                           </div>
                         )}
                       </td>

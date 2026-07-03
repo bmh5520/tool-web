@@ -57,6 +57,8 @@ const api = {
     invoke('assembly:updateFile', { assemblyId, fileId, label, note }),
   deleteAssemblyFile: (assemblyId, fileId) =>
     invoke('assembly:deleteFile', { assemblyId, fileId }),
+  listCopyableAssemblies: () => invoke('assembly:listForCopy'),
+  copyAssembly: (sourceAssemblyId) => invoke('assembly:copy', sourceAssemblyId),
 
   addVendor: (payload) => invoke('vendor:add', payload),
   updateVendor: (id, fields) => invoke('vendor:update', { id, fields }),
@@ -92,7 +94,8 @@ const api = {
   exportUsageReport: (projectId, range = {}) => invoke('report:exportUsage', { projectId, ...range }),
 
   reveal: (p) => invoke('shell:reveal', p),
-  openPath: (p) => invoke('shell:openPath', p)
+  openPath: (p) => invoke('shell:openPath', p),
+  copyText: (text) => invoke('clipboard:writeText', text)
 }
 
 contextBridge.exposeInMainWorld('api', api)
