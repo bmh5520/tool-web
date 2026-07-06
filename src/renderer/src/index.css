@@ -3,28 +3,32 @@
 @tailwind utilities;
 
 :root {
-  --geist-primary: #171717;
-  --geist-secondary: #4d4d4d;
+  --geist-primary: #0f172a;
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eef2ff;
+  --accent-soft-text: #4338ca;
+  --geist-secondary: #475569;
   --geist-background: #ffffff;
-  --geist-background-2: #fafafa;
-  --geist-gray-100: #f2f2f2;
-  --geist-gray-200: #ebebeb;
-  --geist-gray-300: #e6e6e6;
-  --geist-gray-400: #eaeaea;
-  --geist-gray-500: #c9c9c9;
-  --geist-gray-700: #8f8f8f;
-  --geist-gray-900: #4d4d4d;
-  --geist-gray-1000: #171717;
-  --geist-blue-100: #f0f7ff;
-  --geist-blue-200: #e9f4ff;
-  --geist-blue-700: #006bff;
-  --geist-red-100: #ffeeef;
-  --geist-red-800: #ea001d;
-  --geist-amber-100: #fff6de;
-  --geist-amber-800: #ff9300;
-  --geist-green-100: #ecfdec;
-  --geist-green-800: #279141;
-  --geist-shadow-card: 0 2px 2px rgba(0, 0, 0, 0.04);
+  --geist-background-2: #f8fafc;
+  --geist-gray-100: #f1f5f9;
+  --geist-gray-200: #e2e8f0;
+  --geist-gray-300: #cbd5e1;
+  --geist-gray-400: #e2e8f0;
+  --geist-gray-500: #94a3b8;
+  --geist-gray-700: #64748b;
+  --geist-gray-900: #475569;
+  --geist-gray-1000: #0f172a;
+  --geist-blue-100: #eef2ff;
+  --geist-blue-200: #e0e7ff;
+  --geist-blue-700: #4f46e5;
+  --geist-red-100: #fee2e2;
+  --geist-red-800: #dc2626;
+  --geist-amber-100: #fef3c7;
+  --geist-amber-800: #b45309;
+  --geist-green-100: #dcfce7;
+  --geist-green-800: #15803d;
+  --geist-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 20px -6px rgba(15, 23, 42, 0.10);
   --geist-shadow-popover: 0 1px 1px rgba(0, 0, 0, 0.02), 0 4px 8px -4px rgba(0, 0, 0, 0.04), 0 16px 24px -8px rgba(0, 0, 0, 0.06);
 }
 
@@ -40,6 +44,8 @@ body {
   color: var(--geist-primary);
   font-family: 'Geist Sans', 'Inter', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.011em;
 }
 
 * {
@@ -69,23 +75,23 @@ textarea:focus-visible {
 @layer components {
   .app-shell {
     @apply flex h-full flex-col;
-    background: var(--geist-background);
+    background: #eef2f7;
   }
 
   .app-header {
-    @apply flex min-h-14 items-center gap-2 border-b px-4;
+    @apply flex min-h-16 items-center gap-2 border-b px-6;
     border-color: var(--geist-gray-200);
     background: var(--geist-background);
   }
 
   .app-title {
-    @apply mr-4 whitespace-nowrap text-base font-semibold;
+    @apply mr-5 whitespace-nowrap text-[17px] font-semibold;
     color: var(--geist-primary);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.021em;
   }
 
   .nav-tab {
-    @apply inline-flex h-10 items-center gap-2 rounded-md px-3 text-sm font-medium transition;
+    @apply inline-flex h-9 items-center gap-2 rounded-lg px-3.5 text-sm font-medium transition;
     color: var(--geist-gray-900);
   }
 
@@ -94,8 +100,30 @@ textarea:focus-visible {
     color: var(--geist-primary);
   }
 
+  .nav-drop-before,
+  .nav-drop-after {
+    position: relative;
+  }
+  .nav-drop-before::before,
+  .nav-drop-after::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    z-index: 2;
+  }
+  .nav-drop-before::before {
+    left: -2px;
+  }
+  .nav-drop-after::after {
+    right: -2px;
+  }
+
   .nav-tab-active {
-    background: var(--geist-primary);
+    background: var(--accent);
     color: var(--geist-background);
   }
 
@@ -112,7 +140,7 @@ textarea:focus-visible {
   }
 
   .project-select {
-    @apply h-9 min-w-[280px] rounded-md border bg-white px-3 text-sm font-semibold outline-none transition;
+    @apply h-10 min-w-[280px] rounded-lg border bg-white px-3.5 text-sm font-semibold outline-none transition;
     border-color: rgba(0, 0, 0, 0.14);
     color: var(--geist-primary);
   }
@@ -122,7 +150,7 @@ textarea:focus-visible {
   }
 
   .project-canvas {
-    @apply flex h-full min-h-0 bg-white;
+    @apply flex h-full min-h-0;
   }
 
   .project-rail {
@@ -132,22 +160,47 @@ textarea:focus-visible {
   }
 
   .project-card {
-    @apply block w-full rounded-md border bg-white p-3 text-left transition;
+    @apply block w-full rounded-lg border bg-white p-3.5 text-left;
     border-color: var(--geist-gray-200);
-    box-shadow: var(--geist-shadow-card);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 3px 6px -1px rgba(15, 23, 42, 0.06);
+    cursor: grab;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
   }
 
   .project-card:hover {
-    border-color: var(--geist-gray-500);
+    border-color: var(--geist-gray-300);
+    transform: translateY(-3px);
+    box-shadow: 0 8px 16px -4px rgba(15, 23, 42, 0.12), 0 16px 28px -8px rgba(15, 23, 42, 0.14);
+  }
+
+  .project-card:active {
+    cursor: grabbing;
+    transform: translateY(-1px) scale(1.008);
+    box-shadow: 0 12px 22px -6px rgba(15, 23, 42, 0.16), 0 22px 40px -10px rgba(15, 23, 42, 0.2);
   }
 
   .project-card-active {
-    border-color: var(--geist-primary);
-    box-shadow: 0 0 0 1px var(--geist-primary);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .drag-lift {
+    cursor: grab;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 3px 6px -1px rgba(15, 23, 42, 0.06);
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  }
+  .drag-lift:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 16px -4px rgba(15, 23, 42, 0.12), 0 16px 28px -8px rgba(15, 23, 42, 0.14);
+  }
+  .drag-lift:active {
+    cursor: grabbing;
+    transform: translateY(-1px) scale(1.008);
+    box-shadow: 0 12px 22px -6px rgba(15, 23, 42, 0.16), 0 22px 40px -10px rgba(15, 23, 42, 0.2);
   }
 
   .panel {
-    @apply rounded-md border bg-white;
+    @apply rounded-lg border bg-white;
     border-color: var(--geist-gray-200);
     box-shadow: var(--geist-shadow-card);
   }
@@ -179,17 +232,17 @@ textarea:focus-visible {
   }
 
   .btn {
-    @apply inline-flex h-10 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-10 items-center justify-center gap-1.5 rounded-lg px-3.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
     border: 1px solid transparent;
   }
 
   .btn-primary {
-    background: var(--geist-primary);
+    background: var(--accent);
     color: var(--geist-background);
   }
 
   .btn-primary:hover {
-    background: #000000;
+    background: var(--accent-hover);
   }
 
   .btn-secondary {
@@ -222,7 +275,7 @@ textarea:focus-visible {
   }
 
   .icon-button {
-    @apply inline-flex h-8 w-8 items-center justify-center rounded-md transition;
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg transition;
     color: var(--geist-gray-900);
   }
 
@@ -237,7 +290,7 @@ textarea:focus-visible {
   }
 
   .text-input {
-    @apply h-10 w-full rounded-md border bg-white px-3 text-sm outline-none transition;
+    @apply h-10 w-full rounded-lg border bg-white px-3 text-sm outline-none transition;
     border-color: rgba(0, 0, 0, 0.14);
     color: var(--geist-primary);
   }

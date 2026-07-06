@@ -29,4 +29,10 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: 加工件采购分发管理
+mac:
+  target:
+    - dmg
+    - zip
+  artifactName: machining-dispatch-${version}-${arch}.${ext}
+  category: public.app-category.productivity
 compression: maximum

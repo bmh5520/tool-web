@@ -208,7 +208,7 @@ function registerIpc() {
   })
 
   ipcMain.handle('import:preview', wrap((bytesList) => store.previewImport(bytesList)))
-  ipcMain.handle('import:apply', wrap((bytesList) => store.applyImport(bytesList)))
+  ipcMain.handle('import:apply', wrap(({ bytesList, category }) => store.applyImport(bytesList, category)))
   ipcMain.handle('import:downloadTemplate', async () => {
     const res = await dialog.showSaveDialog({
       title: '保存导入模板',

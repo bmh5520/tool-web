@@ -42,7 +42,7 @@ function PreviewTable({ title, summary, columns, rows }) {
 // Shared dialog for importing/merging 厂商 + 小零件 from one or more Excel/CSV
 // files. Pick files -> dry-run preview (add/update classification) -> confirm to
 // commit the merge. Reused from Settings, Parts (小零件库) and Vendors.
-export default function ImportDialog({ open, onClose, onImported, notify }) {
+export default function ImportDialog({ open, onClose, onImported, notify, category }) {
   const [files, setFiles] = useState([])
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -74,7 +74,7 @@ export default function ImportDialog({ open, onClose, onImported, notify }) {
     if (!files.length || !preview) return
     setBusy(true)
     try {
-      const r = await applyImportFromFiles(files)
+      const r = await applyImportFromFiles(files, category)
       notify(`导入完成 — 厂商：新增 ${r.vendors.added} / 更新 ${r.vendors.updated}；小零件：新增 ${r.components.added} / 更新 ${r.components.updated}`, 'success')
       await onImported?.()
       close()

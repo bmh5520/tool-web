@@ -187,7 +187,7 @@ function ReceiveBoard({ data, inventory = { components: [] }, refresh, notify })
                 key={c.id}
                 draggable
                 onDragStart={(e) => { e.dataTransfer.setData('text/plain', c.id); e.dataTransfer.effectAllowed = 'copy' }}
-                className="flex cursor-grab items-center gap-1.5 rounded-md border border-[var(--geist-gray-200)] bg-[var(--geist-background)] px-2 py-1.5 text-sm active:cursor-grabbing hover:border-[var(--geist-gray-400)]"
+                className="drag-lift flex cursor-grab items-center gap-1.5 rounded-lg border border-[var(--geist-gray-200)] bg-[var(--geist-background)] px-2 py-1.5 text-sm active:cursor-grabbing hover:border-[var(--geist-gray-400)]"
                 title="拖到右边的 总仓库 或 项目"
               >
                 <GripVertical size={13} className="faint-text" />

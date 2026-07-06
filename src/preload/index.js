@@ -78,7 +78,7 @@ const api = {
 
   // ----- bulk import from Excel/CSV (bytesList = array of Uint8Array) -----
   previewImport: (bytesList) => invoke('import:preview', bytesList),
-  applyImport: (bytesList) => invoke('import:apply', bytesList),
+  applyImport: (bytesList, category) => invoke('import:apply', { bytesList, category }),
   downloadImportTemplate: () => invoke('import:downloadTemplate'),
 
   // ----- inventory / warehouse -----

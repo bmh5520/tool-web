@@ -490,11 +490,12 @@ export function removeProjectVendor(vendorId) {
 
 // ---------- shared small-part library (components) ----------
 
-export function addComponent({ code, requirements, description }) {
+export function addComponent({ code, requirements, description, category }) {
   const d = getData()
   const component = {
     id: uid('c'),
     code: sanitize(code),
+    category: category || 'part',
     description: description || '', // internal-only note, never put on the 需求单 PDF
     requirements: requirements || {},
     files: [],
@@ -1043,7 +1044,7 @@ export function previewImport(bytesList) {
 
 // Commit: re-parse (don't trust renderer-side edits) and upsert. Empty cells are
 // pruned so they never overwrite an existing value.
-export function applyImport(bytesList) {
+export function applyImport(bytesList, category = 'part') {
   const merged = mergeParsed(normalizeBytesList(bytesList).map((b) => parseImportWorkbook(b)))
   const d = getData()
   let vAdded = 0
@@ -1070,7 +1071,7 @@ export function applyImport(bytesList) {
       updateComponent(existing.id, fields)
       cUpdated++
     } else {
-      addComponent({ code: c.code, requirements, description: c.description })
+      addComponent({ code: c.code, requirements, description: c.description, category })
       cAdded++
     }
   }

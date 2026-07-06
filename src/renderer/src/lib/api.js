@@ -799,6 +799,6 @@ export async function previewImportFromFiles(files) {
   return api.previewImport(await filesToBytesList(files))
 }
 
-export async function applyImportFromFiles(files) {
-  return api.applyImport(await filesToBytesList(files))
+export async function applyImportFromFiles(files, category) {
+  return api.applyImport(await filesToBytesList(files), category)
 }

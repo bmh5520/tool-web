@@ -10,6 +10,9 @@ import {
 import { REQ_FIELDS } from '../lib/state.js'
 import { Button, Field, Modal, TextInput, usePrompt } from '../ui.jsx'
 import ImportDialog from '../components/ImportDialog.jsx'
+import { DndContext, DragOverlay, closestCenter, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
+import { SortableContext, horizontalListSortingStrategy, useSortable, arrayMove } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 
 function absOf(dataDir, storedPath) {
   return dataDir + '\\' + String(storedPath).split('/').join('\\')
@@ -106,39 +109,49 @@ function HistoryModal({ open, onClose, title, archived, dataDir }) {
 
 // ---------- 小零件库 (global component library) ----------
 
-function ComponentModal({ onClose, onSave, initial }) {
+const GOODS_FIELDS = [
+  { key: 'spec', label: '规格参数' },
+  { key: 'qty', label: '数量' },
+  { key: 'unit', label: '单位' }
+]
+const CAT_NOUN = { rnd: '研发物资', procurement: '采购物资', assets: '固定资产' }
+
+function ComponentModal({ onClose, onSave, initial, category }) {
   const [code, setCode] = useState(initial?.code || '')
   const [req, setReq] = useState(initial?.requirements || {})
   const [description, setDescription] = useState(initial?.description || '')
+  const isGoods = !!category && category !== 'part'
+  const noun = CAT_NOUN[category] || '小零件'
+  const fields = isGoods ? GOODS_FIELDS : REQ_FIELDS
 
   function save() {
     if (!code.trim()) return
-    onSave({ code: code.trim(), requirements: req, description })
+    onSave({ code: code.trim(), requirements: req, description, category })
   }
 
   return (
     <Modal
       open
       onClose={onClose}
-      title={initial ? '编辑小零件' : '新增小零件'}
+      title={initial ? `编辑${noun}` : `新增${noun}`}
       footer={
         <>
           <Button onClick={onClose}>取消</Button>
-          <Button variant="primary" onClick={save}>保存小零件</Button>
+          <Button variant="primary" onClick={save}>保存{noun}</Button>
         </>
       }
     >
-      <Field label="图号 / 名称" hint="小零件的唯一标识，所有图纸和规格都挂在它下面，可被多个组合件复用">
-        <TextInput value={code} onChange={(e) => setCode(e.target.value)} placeholder="如：BRK-A01 支撑板" autoFocus />
+      <Field label={isGoods ? '名称 / 型号' : '图号 / 名称'} hint={isGoods ? `${noun}的名称或型号，作为唯一标识` : '小零件的唯一标识，所有图纸和规格都挂在它下面，可被多个组合件复用'}>
+        <TextInput value={code} onChange={(e) => setCode(e.target.value)} placeholder={isGoods ? '如：西门子 S7-1200 PLC' : '如：BRK-A01 支撑板'} autoFocus />
       </Field>
       <div className="grid grid-cols-3 gap-x-4">
-        {REQ_FIELDS.map((field) => (
+        {fields.map((field) => (
           <Field key={field.key} label={field.label}>
             <TextInput value={req[field.key] || ''} onChange={(e) => setReq({ ...req, [field.key]: e.target.value })} />
           </Field>
         ))}
       </div>
-      <Field label="描述（仅内部查看，不进需求单 PDF）" hint="给自己人备注用，打包发给厂商的 PDF 不会包含这段">
+      <Field label={isGoods ? '备注' : '描述（仅内部查看，不进需求单 PDF）'} hint={isGoods ? '' : '给自己人备注用，打包发给厂商的 PDF 不会包含这段'}>
         <textarea className="text-input h-auto py-2" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
     </Modal>
@@ -177,7 +190,8 @@ function ComponentCard({ component, dataDir, usedCount, notify, refresh, onEdit,
     }
   }
 
-  const reqSummary = REQ_FIELDS.filter((field) => component.requirements[field.key])
+  const isGoods = !!component.category && component.category !== 'part'
+  const reqSummary = (isGoods ? GOODS_FIELDS : REQ_FIELDS).filter((field) => component.requirements[field.key])
     .map((field) => `${field.label}: ${component.requirements[field.key]}`)
     .join(' / ')
   const files = component.files || []
@@ -193,7 +207,9 @@ function ComponentCard({ component, dataDir, usedCount, notify, refresh, onEdit,
         <div className="min-w-0">
           <div className="truncate font-semibold text-[var(--geist-primary)]">{component.code}</div>
           <div className="text-xs faint-text">
-            {(component.rev || 0) > 0 ? (
+            {isGoods ? (
+              files.length > 0 ? <span>{files.length} 个附件</span> : <span>成品物资</span>
+            ) : (component.rev || 0) > 0 ? (
               <span>修订 v{component.rev} / {files.length} 个文件</span>
             ) : (
               <span className="text-[var(--geist-red-800)]">无图纸。拖入文件或点击添加。</span>
@@ -584,8 +600,44 @@ function CopyAssemblyModal({ onClose, onDone, notify }) {
 
 // ---------- page ----------
 
+const SUB_TABS = [
+  { key: 'assemblies', label: '组合件', icon: Layers },
+  { key: 'library', label: '小零件库', icon: Boxes },
+  { key: 'rnd', label: '研发', icon: null },
+  { key: 'procurement', label: '采购', icon: null },
+  { key: 'assets', label: '固定资产', icon: null }
+]
+function loadSubOrder(allKeys) {
+  try {
+    const saved = JSON.parse(localStorage.getItem('nav-order-parts') || 'null')
+    if (Array.isArray(saved)) {
+      const o = saved.filter((k) => allKeys.includes(k))
+      for (const k of allKeys) if (!o.includes(k)) o.push(k)
+      return o
+    }
+  } catch { /* ignore */ }
+  return allKeys.slice()
+}
+
+function SortableSubTab({ item, className, onSelect, children }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.key })
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.3 : 1
+  }
+  return (
+    <button ref={setNodeRef} style={style} {...attributes} {...listeners} onClick={onSelect} className={className} title="拖动可排序，最前面的默认显示">
+      {children}
+    </button>
+  )
+}
+
 export default function Parts({ data, refresh, notify, projectReadOnly = false }) {
-  const [tab, setTab] = useState('assemblies')
+  const [tab, setTab] = useState(() => loadSubOrder(SUB_TABS.map((t) => t.key))[0])
+  const [subOrder, setSubOrder] = useState(() => loadSubOrder(SUB_TABS.map((t) => t.key)))
+  const subSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const [subActive, setSubActive] = useState(null)
   const [editingComponent, setEditingComponent] = useState(null)
   const [editingAssembly, setEditingAssembly] = useState(null)
   const [showImport, setShowImport] = useState(false)
@@ -632,13 +684,53 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
   const segBtn = (key, label) =>
     `rounded px-3 py-1 text-sm transition ${tab === key ? 'bg-[var(--geist-primary)] text-white' : 'text-[var(--geist-gray-900)] hover:bg-[var(--geist-background-2)]'}`
 
+  const catOf = (t) => (t === 'library' ? 'part' : t)
+  const catNoun = { part: '小零件', rnd: '研发物资', procurement: '采购物资', assets: '固定资产' }[catOf(tab)] || '物资'
+  const shownComponents = tab === 'assemblies' ? [] : components.filter((c) => (c.category || 'part') === catOf(tab))
+  const catCount = (t) => components.filter((c) => (c.category || 'part') === catOf(t)).length
+  const subCount = (key) => (key === 'assemblies' ? assemblies.length : catCount(key))
+  function onSubDragEnd(event) {
+    const { active, over } = event
+    if (!over || active.id === over.id) return
+    setSubOrder((prev) => {
+      const next = arrayMove(prev, prev.indexOf(active.id), prev.indexOf(over.id))
+      localStorage.setItem('nav-order-parts', JSON.stringify(next))
+      return next
+    })
+  }
+
   return (
     <div className="flex h-full flex-col">
       <div className="surface-toolbar">
         <div className="flex items-center gap-3">
           <div className="inline-flex items-center rounded-md border border-[var(--geist-gray-300)] p-0.5">
-            <button className={segBtn('assemblies', '组合件')} onClick={() => setTab('assemblies')}><Layers size={13} className="mr-1 inline" />组合件 ({assemblies.length})</button>
-            <button className={segBtn('library', '小零件库')} onClick={() => setTab('library')}><Boxes size={13} className="mr-1 inline" />小零件库 ({components.length})</button>
+            <DndContext sensors={subSensors} collisionDetection={closestCenter} onDragStart={(e) => setSubActive(e.active.id)} onDragEnd={(e) => { onSubDragEnd(e); setSubActive(null) }} onDragCancel={() => setSubActive(null)}>
+              <SortableContext items={subOrder} strategy={horizontalListSortingStrategy}>
+                {subOrder.map((key) => {
+                  const item = SUB_TABS.find((t) => t.key === key)
+                  if (!item) return null
+                  const Icon = item.icon
+                  return (
+                    <SortableSubTab key={item.key} item={item} className={segBtn(item.key)} onSelect={() => setTab(item.key)}>
+                      {Icon && <Icon size={13} className="mr-1 inline" />}
+                      {item.label} ({subCount(item.key)})
+                    </SortableSubTab>
+                  )
+                })}
+              </SortableContext>
+              <DragOverlay>
+                {subActive ? (() => {
+                  const it = SUB_TABS.find((t) => t.key === subActive)
+                  const Ic = it.icon
+                  return (
+                    <div className={segBtn(it.key)} style={{ cursor: 'grabbing', boxShadow: '0 8px 20px -4px rgba(15,23,42,0.28)' }}>
+                      {Ic && <Ic size={13} className="mr-1 inline" />}
+                      {it.label} ({subCount(it.key)})
+                    </div>
+                  )
+                })() : null}
+              </DragOverlay>
+            </DndContext>
           </div>
           {tab === 'assemblies' && projectReadOnly && <span className="status-pill status-gray">历史只读</span>}
         </div>
@@ -650,7 +742,7 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
         ) : (
           <div className="flex gap-2">
             <Button onClick={() => setShowImport(true)}><Upload size={15} /> 从 Excel 导入</Button>
-            <Button variant="primary" onClick={() => setEditingComponent({})}><Plus size={15} /> 新增小零件</Button>
+            <Button variant="primary" onClick={() => setEditingComponent({ category: catOf(tab) })}><Plus size={15} /> 新增{catNoun}</Button>
           </div>
         )}
       </div>
@@ -668,7 +760,7 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
                   key={assembly.id}
                   assembly={assembly}
                   compById={compById}
-                  components={components}
+                  components={components.filter((c) => (c.category || 'part') === 'part')}
                   dataDir={data.dataDir}
                   readOnly={projectReadOnly}
                   notify={notify}
@@ -679,33 +771,35 @@ export default function Parts({ data, refresh, notify, projectReadOnly = false }
               ))}
             </div>
           )
-        ) : components.length === 0 ? (
-          <div className="mt-20 text-center text-sm faint-text">小零件库是空的。点右上角「新增小零件」，或在组合件里「添加小零件 → 新建并加入」。</div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
-            {components.map((component) => (
-              <ComponentCard
-                key={component.id}
-                component={component}
-                dataDir={data.dataDir}
-                usedCount={usageInProject[component.id] || 0}
-                notify={notify}
-                refresh={refresh}
-                onEdit={setEditingComponent}
-                prompt={prompt}
-              />
-            ))}
-          </div>
+          shownComponents.length === 0 ? (
+            <div className="mt-20 text-center text-sm faint-text">还没有{catNoun}。点右上角「新增{catNoun}」或「从 Excel 导入」。</div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3">
+              {shownComponents.map((component) => (
+                <ComponentCard
+                  key={component.id}
+                  component={component}
+                  dataDir={data.dataDir}
+                  usedCount={usageInProject[component.id] || 0}
+                  notify={notify}
+                  refresh={refresh}
+                  onEdit={setEditingComponent}
+                  prompt={prompt}
+                />
+              ))}
+            </div>
+          )
         )}
       </div>
 
       {editingComponent && (
-        <ComponentModal onClose={() => setEditingComponent(null)} onSave={saveComponent} initial={editingComponent.id ? editingComponent : null} />
+        <ComponentModal onClose={() => setEditingComponent(null)} onSave={saveComponent} initial={editingComponent.id ? editingComponent : null} category={editingComponent.category} />
       )}
       {editingAssembly && (
         <AssemblyModal onClose={() => setEditingAssembly(null)} onSave={saveAssembly} initial={editingAssembly.id ? editingAssembly : null} />
       )}
-      <ImportDialog open={showImport} onClose={() => setShowImport(false)} onImported={refresh} notify={notify} />
+      <ImportDialog open={showImport} onClose={() => setShowImport(false)} onImported={refresh} notify={notify} category={catOf(tab)} />
       {showCopy && (
         <CopyAssemblyModal
           onClose={() => setShowCopy(false)}
